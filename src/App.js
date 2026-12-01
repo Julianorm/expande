@@ -15,6 +15,7 @@ const getGpsLocation=()=>new Promise(resolve=>{
     {timeout:15000,maximumAge:0}
   )
 })
+const SITUACOES_SEM_FIN=['Bonificação','Troca','Reposição','Brinde']
 const EGESTOR_API='https://qtogmmgkpnpkmvnkoxsz.supabase.co/functions/v1/egestor-api'
 const ADMIN_API='https://qtogmmgkpnpkmvnkoxsz.supabase.co/functions/v1/admin-api'
 // Segurança: a admin-api só atende quem está logado como administrador; manda o login junto.
@@ -203,7 +204,7 @@ const loadAllRoutesOverview=useCallback(async(date)=>{
   if(!isPrivileged)return
   setAllRoutesLoading(true)
   const{data:salesData}=await supabase.from('sales').select('route,user_id,value,note').eq('date',date)
-  const valid=(salesData||[]).filter(s=>!['Bonificação','Troca'].includes(s.note))
+  const valid=(salesData||[]).filter(s=>!SITUACOES_SEM_FIN.includes(s.note))
   const routeMap={}
   valid.forEach(s=>{
     const r=s.route||'Sem rota'
@@ -408,7 +409,7 @@ let baseQuery=supabase.from('sales').select('*').gte('date',relatorioInicio).lte
       const totals={}
       mesesUnicos.forEach(m=>totals[m]=0)
       let total=0
-      ;(salesData||[]).filter(s=>s.client_id===c.id&&!['Bonificação','Troca'].includes(s.note)).forEach(s=>{
+      ;(salesData||[]).filter(s=>s.client_id===c.id&&!SITUACOES_SEM_FIN.includes(s.note)).forEach(s=>{
         const mes=s.date.slice(0,7)
         if(totals[mes]!==undefined){totals[mes]+=s.value;total+=s.value}
       })
@@ -446,7 +447,7 @@ const soldClientIds=useMemo(()=>new Set(routeSales.map(s=>s.client_id).filter(Bo
 const inactiveSoldClients=useMemo(()=>routeSales.filter(s=>clients.find(c=>c.id===s.client_id)?.inactive),[routeSales,clients])
 const activeRouteClients=useMemo(()=>routeClients.filter(c=>!c.inactive),[routeClients])
 const activeSoldIds=useMemo(()=>new Set(routeSales.filter(s=>{const c=clients.find(cl=>cl.id===s.client_id);return!c||!c.inactive}).map(s=>s.client_id).filter(Boolean)),[routeSales,clients])
-const totalSold=useMemo(()=>routeSales.filter(s=>!['Bonificação','Troca'].includes(s.note)).reduce((a,s)=>a+s.value,0),[routeSales])
+const totalSold=useMemo(()=>routeSales.filter(s=>!SITUACOES_SEM_FIN.includes(s.note)).reduce((a,s)=>a+s.value,0),[routeSales])
 const remaining=activeRouteClients.length-activeSoldIds.size
 const avgTicket=activeSoldIds.size>0?totalSold/activeSoldIds.size:0
 const ticketMeta=dailyGoal&&activeRouteClients.length>0?dailyGoal/activeRouteClients.length:0
@@ -494,7 +495,7 @@ const gerarTicketMedio=async()=>{
 
     const clientesInativos=new Set(clients.filter(c=>c.inactive).map(c=>c.id))
 
-   const vendasValidas=(salesData||[]).filter(s=>!['Bonificação','Troca'].includes(s.note)&&(!s.client_id||!clientesInativos.has(s.client_id)))
+   const vendasValidas=(salesData||[]).filter(s=>!SITUACOES_SEM_FIN.includes(s.note)&&(!s.client_id||!clientesInativos.has(s.client_id)))
     const visitasValidas=(visitasData||[]).filter(v=>!v.client_id||!clientesInativos.has(v.client_id))
     const numPedidos=vendasValidas.length+visitasValidas.length
     let totalVendido=0
@@ -593,7 +594,7 @@ const gerarRelatorioTrocas=async()=>{
    ;(itemsData||[]).forEach(item=>{
       const venda=salesById[item.sale_id]
       if(!venda)return
-      if(venda.note==='Bonificação')return
+      if(venda.note!=='Troca'&&SITUACOES_SEM_FIN.includes(venda.note))return
       if(propriosSet&&!propriosSet.has(String(item.erp_code)))return
       if(trocaProdutoFiltro&&!item.descricao?.toLowerCase().includes(trocaProdutoFiltro.toLowerCase()))return
       if(trocaClienteFiltro&&!venda.client_name?.toLowerCase().includes(trocaClienteFiltro.toLowerCase()))return
@@ -615,8 +616,8 @@ const gerarRelatorioTrocas=async()=>{
 }
 const adminActiveRouteClients=useMemo(()=>selectedRoute?clients.filter(c=>(c.rotas||[c.route]).includes(selectedRoute)&&!c.inactive):[],[clients,selectedRoute])
 const adminSoldClientIds=useMemo(()=>new Set(adminSales.map(s=>s.client_id).filter(Boolean)),[adminSales])
-const adminTotalSold=useMemo(()=>adminSales.filter(s=>!['Bonificação','Troca'].includes(s.note)).reduce((a,s)=>a+s.value,0),[adminSales])
-const adminTotalPendente=useMemo(()=>adminOrders.filter(o=>!['Bonificação','Troca'].includes(o.situacao)).reduce((a,o)=>a+o.total,0),[adminOrders])
+const adminTotalSold=useMemo(()=>adminSales.filter(s=>!SITUACOES_SEM_FIN.includes(s.note)).reduce((a,s)=>a+s.value,0),[adminSales])
+const adminTotalPendente=useMemo(()=>adminOrders.filter(o=>!SITUACOES_SEM_FIN.includes(o.situacao)).reduce((a,o)=>a+o.total,0),[adminOrders])
 const adminVendorsToday=useMemo(()=>{const ids=[...new Set([...adminSales.map(s=>s.user_id),...adminOrders.map(o=>o.user_id)].filter(Boolean))];return ids.map(id=>adminVendorNames[id]||'Desconhecido')},[adminSales,adminOrders,adminVendorNames])
 const adminTrocaPercentual=useMemo(()=>{
   const trocaValue=adminSales.filter(s=>s.note==='Troca').reduce((a,s)=>a+s.value,0)
@@ -1013,8 +1014,8 @@ return<div key={prod.codigo} style={{background:noLista?ACCENT_LIGHT:SURFACE,bor
 {(()=>{
 const vendasBase=isPrivileged?adminSales:(selectedRoute?routeSales:sales)
 const pedidosBase=isPrivileged?adminOrders:(selectedRoute?routeOrders:orders)
-const totalExportado=vendasBase.filter(s=>!['Bonificação','Troca'].includes(s.note)).reduce((a,s)=>a+s.value,0)
-const totalPendente=pedidosBase.filter(o=>!['Bonificação','Troca'].includes(o.situacao)).reduce((a,o)=>a+o.total,0)
+const totalExportado=vendasBase.filter(s=>!SITUACOES_SEM_FIN.includes(s.note)).reduce((a,s)=>a+s.value,0)
+const totalPendente=pedidosBase.filter(o=>!SITUACOES_SEM_FIN.includes(o.situacao)).reduce((a,o)=>a+o.total,0)
 const totalGeral=totalExportado+totalPendente
 const metaBase=isPrivileged?adminGoalValue:dailyGoal
 const progresso=metaBase>0?Math.min((totalGeral/metaBase)*100,100):0
@@ -1093,7 +1094,7 @@ return<>
 </div>
 <div style={{fontWeight:600,fontSize:13,color:ACCENT,marginBottom:12}}>{editandoOrder.client_name}</div>
 <select value={editOrderSituacao} onChange={e=>setEditOrderSituacao(e.target.value)} style={{width:'100%',border:`1px solid ${BORDER}`,borderRadius:8,padding:'10px 12px',fontSize:14,background:SURFACE,marginBottom:8}}>
-<option>Pedido S/ NFe</option><option>Pedido C/ NFe</option><option>Bonificação</option><option>Troca</option>
+<option>Pedido S/ NFe</option><option>Pedido C/ NFe</option><option>Bonificação</option><option>Troca</option><option>Reposição</option><option>Brinde</option>
 </select>
 <select value={editOrderFormaPgto} onChange={e=>setEditOrderFormaPgto(e.target.value)} style={{width:'100%',border:`1px solid ${BORDER}`,borderRadius:8,padding:'10px 12px',fontSize:14,background:SURFACE,marginBottom:8}}>
 <option value="1">Dinheiro</option><option value="2">Cheque</option><option value="8">Pix/Ted</option><option value="16">Boleto Sicoob</option><option value="17">Débito em Conta</option>
@@ -1136,7 +1137,7 @@ return<div key={c.id} onClick={()=>abrirPerfil(c)} style={{padding:'10px 14px',b
 </div>}
 </div>}
 <select value={pedidoSituacao} onChange={e=>setPedidoSituacao(e.target.value)} style={{width:'100%',border:`1px solid ${BORDER}`,borderRadius:8,padding:'10px 12px',fontSize:14,background:SURFACE,marginBottom:8}}>
-<option>Pedido S/ NFe</option><option>Pedido C/ NFe</option><option>Bonificação</option><option>Troca</option>
+<option>Pedido S/ NFe</option><option>Pedido C/ NFe</option><option>Bonificação</option><option>Troca</option><option>Reposição</option><option>Brinde</option>
 </select>
 {['Pedido S/ NFe','Pedido C/ NFe'].includes(pedidoSituacao)&&<>
 <select value={pedidoFormaPgto} onChange={e=>setPedidoFormaPgto(e.target.value)} style={{width:'100%',border:`1px solid ${BORDER}`,borderRadius:8,padding:'10px 12px',fontSize:14,background:SURFACE,marginBottom:8}}>
