@@ -22,8 +22,17 @@ module.exports = async (req, res) => {
         .catch((e) => 'FALHOU: ' + e.message);
       out.supabase = await db()
         .from('conciliacao_sicoob')
-        .select('id', { count: 'exact', head: true })
-        .then(({ error, count }) => (error ? 'FALHOU: ' + error.message : `ok (${count} registros)`));
+        .select('id', { count: 'exact' })
+        .limit(1)
+        .then(({ error, count, status }) =>
+          error
+            ? `FALHOU (HTTP ${status}): ${[error.code, error.message, error.hint, error.details].filter(Boolean).join(' | ')}`
+            : `ok (${count} registros)`
+        )
+        .catch((e) => 'FALHOU: ' + e.message);
+      const chave = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+      out.supabaseChave = chave.startsWith('sb_secret_') ? 'secret key (nova)' : chave.startsWith('eyJ') ? 'service_role (legacy)' : chave ? 'formato desconhecido' : 'FALTANDO';
+      out.supabaseUrl = process.env.SUPABASE_URL ? process.env.SUPABASE_URL.replace(/^https:\/\/([a-z0-9]{4}).*/, 'https://$1…') : 'FALTANDO';
       out.numeroCliente = process.env.SICOOB_NUMERO_CLIENTE ? 'configurado' : 'FALTANDO';
       out.modo = process.env.CONCILIACAO_MODO === 'real' ? 'real' : 'simulacao';
     } else if (acao === 'listar') {
