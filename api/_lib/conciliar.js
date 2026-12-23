@@ -8,6 +8,8 @@
 //   pendente  – precisa de conferência manual (ver coluna "detalhe")
 //   erro      – falha técnica; a rotina diária tenta de novo
 
+const { proximoDiaUtil } = require('./datas');
+
 const TZ = 'America/Sao_Paulo';
 const centavos = (v) => Math.round(Number(v || 0) * 100);
 const digitos = (s) => String(s || '').replace(/\D/g, '');
@@ -114,13 +116,15 @@ async function planejarBaixas(ev, boleto, egestor) {
   }
 
   if (recs.length === 1) {
-    return { baixas: [{ codigo: recs[0].codigo || codigos[0], valor: ev.valor_pago || ev.valor_boleto }] };
+    return {
+      baixas: [{ codigo: recs[0].codigo || codigos[0], valor: ev.valor_pago || ev.valor_boleto, dtComp: recs[0].dtComp }],
+    };
   }
 
   // Vários recebimentos num boleto: só divide se o pagamento foi exatamente o valor do boleto
   const soma = recs.reduce((s, r) => s + centavos(r.valor), 0);
   if (centavos(ev.valor_pago) === centavos(ev.valor_boleto) && soma === centavos(ev.valor_boleto)) {
-    return { baixas: recs.map((r, i) => ({ codigo: r.codigo || codigos[i], valor: Number(r.valor) })) };
+    return { baixas: recs.map((r, i) => ({ codigo: r.codigo || codigos[i], valor: Number(r.valor), dtComp: r.dtComp })) };
   }
   return {
     erro: `Boleto ${boleto.codigo} agrupa ${recs.length} recebimentos e o valor pago (${ev.valor_pago}) difere do total. Conferir manualmente.`,
@@ -162,6 +166,7 @@ async function processar(raw, origem, deps) {
     if (plano.erro) return salvar('pendente', { egestor_boleto: boletoCod, detalhe: plano.erro });
 
     const dtPgto = ev.data_pagamento || hojeLocal();
+    const dtCred = proximoDiaUtil(dtPgto); // boleto: crédito no dia útil seguinte
     const resumo = plano.baixas.map((b) => `recebimento ${b.codigo}: R$ ${b.valor.toFixed(2)}`).join('; ');
     const comum = {
       egestor_boleto: boletoCod,
@@ -169,13 +174,25 @@ async function processar(raw, origem, deps) {
     };
 
     if (modo !== 'real') {
-      return salvar('simulado', { ...comum, detalhe: `SIMULAÇÃO — baixaria em ${dtPgto}: ${resumo}` });
+      return salvar('simulado', { ...comum, detalhe: `SIMULAÇÃO — baixaria (pagamento ${dtPgto}, crédito ${dtCred}): ${resumo}` });
     }
 
+    const avisos = [];
     for (const b of plano.baixas) {
-      await egestor.receber(b.codigo, { valor: b.valor, dtPgto, dtComp: dtPgto });
+      // competência: mantém a do recebimento (data da venda)
+      await egestor.receber(b.codigo, { valor: b.valor, dtPgto, dtComp: b.dtComp || dtPgto });
+      try {
+        const r = await egestor.editarRecebimento(b.codigo, { dtCred });
+        if (r && r.dtCred && r.dtCred !== dtCred) avisos.push(`recebimento ${b.codigo}: data de crédito ficou ${r.dtCred}`);
+      } catch (e) {
+        avisos.push(`recebimento ${b.codigo}: não consegui ajustar a data de crédito (${String(e.message).slice(0, 200)})`);
+      }
     }
-    return salvar('baixado', { ...comum, detalhe: `Baixado em ${dtPgto}: ${resumo}`, processado_em: new Date().toISOString() });
+    return salvar('baixado', {
+      ...comum,
+      detalhe: `Baixado (pagamento ${dtPgto}, crédito ${dtCred}): ${resumo}${avisos.length ? ' | ATENÇÃO: ' + avisos.join('; ') : ''}`,
+      processado_em: new Date().toISOString(),
+    });
   } catch (err) {
     return salvar('erro', { detalhe: String(err.message || err).slice(0, 1000) });
   }

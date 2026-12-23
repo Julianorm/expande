@@ -2,9 +2,62 @@
 //   /api/sicoob-admin?admin=CRON_SECRET&acao=testar     → testa Sicoob, eGestor e Supabase
 //   /api/sicoob-admin?admin=CRON_SECRET&acao=listar     → lista webhooks cadastrados no Sicoob
 //   /api/sicoob-admin?admin=CRON_SECRET&acao=registrar  → cadastra o webhook no Sicoob
+//   /api/sicoob-admin?admin=CRON_SECRET&acao=corrigir-datas            → MOSTRA as datas que seriam corrigidas
+//   /api/sicoob-admin?admin=CRON_SECRET&acao=corrigir-datas&executar=1 → corrige (até 'limite' por vez, padrão 8)
+//   (opcional &recebimento=CODIGO para tratar um só)
 const sicoob = require('./_lib/sicoob');
 const egestor = require('./_lib/egestor');
 const { db } = require('./_lib/db');
+const { proximoDiaUtil } = require('./_lib/datas');
+
+// Acerta competência (= data da venda) e crédito (= dia útil após o pagamento) das baixas já feitas
+async function corrigirDatas(q) {
+  const executar = q.executar === '1';
+  const limite = Number(q.limite || 8);
+  const { data, error } = await db()
+    .from('conciliacao_sicoob')
+    .select('nome_pagador, data_pagamento, egestor_recebimentos')
+    .eq('status', 'baixado')
+    .order('data_pagamento');
+  if (error) throw error;
+
+  const itens = [];
+  let feitos = 0;
+  for (const reg of data || []) {
+    for (const cod of reg.egestor_recebimentos || []) {
+      if (q.recebimento && String(cod) !== String(q.recebimento)) continue;
+      const item = { recebimento: cod, cliente: reg.nome_pagador, pagamento: reg.data_pagamento };
+      try {
+        const bruto = await egestor.recebimento(cod);
+        const rec = bruto && bruto.data ? bruto.data : bruto;
+        const m = String(rec.descricao || '').match(/c[óo]digo\s+(\d+)/i);
+        let dtVenda = null;
+        if (m) {
+          const v = await egestor.venda(m[1]);
+          dtVenda = (v && (v.dtVenda || (v.data && v.data.dtVenda))) || null;
+        }
+        const novoComp = dtVenda || rec.dtComp;
+        const novoCred = proximoDiaUtil(reg.data_pagamento);
+        item.competencia = rec.dtComp === novoComp ? `ok (${rec.dtComp})` : `${rec.dtComp} → ${novoComp}`;
+        item.credito = rec.dtCred === novoCred ? `ok (${rec.dtCred})` : `${rec.dtCred} → ${novoCred}`;
+        if (!dtVenda) item.aviso = 'venda não encontrada pela descrição; competência mantida';
+        const precisa = rec.dtComp !== novoComp || rec.dtCred !== novoCred;
+        if (!precisa) item.situacao = 'já está certo';
+        else if (!executar) item.situacao = 'seria corrigido';
+        else if (feitos >= limite) item.situacao = 'fica para a próxima rodada';
+        else {
+          const depois = await egestor.editarRecebimento(cod, { dtComp: novoComp, dtCred: novoCred });
+          feitos++;
+          item.situacao = `corrigido: pagamento ${depois.dtPgto}, competência ${depois.dtComp}, crédito ${depois.dtCred}`;
+        }
+      } catch (e) {
+        item.situacao = 'ERRO: ' + String(e.message || e).slice(0, 300);
+      }
+      itens.push(item);
+    }
+  }
+  return itens;
+}
 
 module.exports = async (req, res) => {
   if (!process.env.CRON_SECRET || req.query.admin !== process.env.CRON_SECRET) {
@@ -46,6 +99,8 @@ module.exports = async (req, res) => {
       if (!email) throw new Error('Configure AVISO_EMAIL (e-mail que o Sicoob avisa se o webhook falhar).');
       out.resposta = (await sicoob.registrarWebhook(url, email)).data;
       out.url = url.replace(/token=[^&]+/, 'token=***');
+    } else if (acao === 'corrigir-datas') {
+      out.itens = await corrigirDatas(req.query);
     } else {
       out.erro = 'ação desconhecida';
     }
@@ -54,3 +109,5 @@ module.exports = async (req, res) => {
   }
   return res.status(200).json(out);
 };
+
+module.exports.config = { maxDuration: 60 };

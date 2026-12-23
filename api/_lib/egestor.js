@@ -61,4 +61,23 @@ module.exports = {
   recebimento: (codigo) => call('GET', `/recebimentos/${codigo}`),
   receber: (codigo, { valor, dtPgto, dtComp }) =>
     call('PUT', `/recebimentos/${codigo}/receber`, { body: { valor, dtPgto, dtComp: dtComp || dtPgto } }),
+  venda: (codigo) => call('GET', `/vendas/${codigo}`),
+  editarRecebimento,
 };
+
+// Edita um recebimento mandando de volta os campos que ele já tem, trocando só o que for pedido
+// (evita apagar campos que a edição não receber).
+const CAMPOS_EDITAVEIS = [
+  'codPlanoContas', 'codFormaPgto', 'numDoc', 'descricao', 'valor', 'dtVenc',
+  'dtComp', 'dtCred', 'codContato', 'codDisponivel', 'obs', 'tags',
+];
+async function editarRecebimento(codigo, alteracoes) {
+  const atual = await call('GET', `/recebimentos/${codigo}`);
+  const r = atual && atual.data ? atual.data : atual;
+  const body = {};
+  for (const k of CAMPOS_EDITAVEIS) if (r[k] !== undefined && r[k] !== null) body[k] = r[k];
+  Object.assign(body, alteracoes);
+  await call('PUT', `/recebimentos/${codigo}`, { body });
+  const depois = await call('GET', `/recebimentos/${codigo}`);
+  return depois && depois.data ? depois.data : depois;
+}
