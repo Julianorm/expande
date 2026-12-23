@@ -58,4 +58,14 @@ async function numeroClienteDosAvisos() {
   return null;
 }
 
-module.exports = { db, buscarEvento, salvarEvento, eventosParaReprocessar, numeroClienteDosAvisos };
+// Pagamento já registrado para o mesmo boleto (nosso número), com ou sem zeros à esquerda
+async function buscarPorNossoNumero(nossoNumero, dataPagamento) {
+  const n = String(nossoNumero).replace(/^0+(?=\d)/, '');
+  let q = db().from(TABELA).select('*').in('nosso_numero', [n, n.padStart(10, '0')]);
+  if (dataPagamento) q = q.eq('data_pagamento', dataPagamento);
+  const { data, error } = await q.order('criado_em', { ascending: false }).limit(1);
+  if (error) throw error;
+  return (data && data[0]) || null;
+}
+
+module.exports = { db, buscarEvento, salvarEvento, eventosParaReprocessar, numeroClienteDosAvisos, buscarPorNossoNumero };

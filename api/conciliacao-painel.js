@@ -1,0 +1,65 @@
+// API da tela "Baixas Sicoob" do eXpande.
+//   GET  /api/conciliacao-painel?de=yyyy-mm-dd&ate=yyyy-mm-dd&status=pendente  → lista + resumo
+//   POST /api/conciliacao-painel  { acao: 'rodar' }                            → roda a conferência agora
+// Só para quem está logado no eXpande como administrador ou com perfil "financeiro".
+const { db } = require('./_lib/db');
+const { executar } = require('./_lib/rotina');
+
+const ADMIN_ID = '7ad867ea-496c-412c-8acd-5cc7c21eca0e';
+const STATUS = ['recebido', 'simulado', 'baixado', 'ignorado', 'pendente', 'erro'];
+
+async function usuarioPrivilegiado(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const { data, error } = await db().auth.getUser(token);
+  if (error || !data || !data.user) return null;
+  const user = data.user;
+  if (user.id === ADMIN_ID) return user;
+  const { data: cfg } = await db().from('user_config').select('perfil').eq('user_id', user.id).maybeSingle();
+  return cfg && cfg.perfil === 'financeiro' ? user : null;
+}
+
+const dataValida = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? s : null);
+
+async function listar(q) {
+  let consulta = db()
+    .from('conciliacao_sicoob')
+    .select(
+      'id, status, origem, data_pagamento, data_vencimento, nome_pagador, valor_boleto, valor_pago, egestor_boleto, egestor_recebimentos, detalhe, criado_em'
+    )
+    .order('data_pagamento', { ascending: false, nullsFirst: false })
+    .order('criado_em', { ascending: false })
+    .limit(500);
+  if (dataValida(q.de)) consulta = consulta.gte('data_pagamento', q.de);
+  if (dataValida(q.ate)) consulta = consulta.lte('data_pagamento', q.ate);
+  if (STATUS.includes(q.status)) consulta = consulta.eq('status', q.status);
+  const { data, error } = await consulta;
+  if (error) throw error;
+
+  const resumo = {};
+  for (const r of data || []) {
+    resumo[r.status] = resumo[r.status] || { quantidade: 0, total: 0 };
+    resumo[r.status].quantidade++;
+    resumo[r.status].total = Math.round((resumo[r.status].total + Number(r.valor_pago || 0)) * 100) / 100;
+  }
+  return { modo: process.env.CONCILIACAO_MODO === 'real' ? 'real' : 'simulacao', resumo, itens: data || [] };
+}
+
+module.exports = async (req, res) => {
+  try {
+    const user = await usuarioPrivilegiado(req);
+    if (!user) return res.status(403).json({ erro: 'Acesso só para administrador ou financeiro.' });
+
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      if (body.acao !== 'rodar') return res.status(400).json({ erro: 'ação inválida' });
+      return res.status(200).json(await executar());
+    }
+    return res.status(200).json(await listar(req.query || {}));
+  } catch (err) {
+    console.error('conciliacao-painel', err);
+    return res.status(500).json({ erro: String(err.message || err).slice(0, 300) });
+  }
+};
+
+module.exports.config = { maxDuration: 60 };

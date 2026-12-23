@@ -93,7 +93,7 @@ async function api(method, path, { query, body } = {}) {
     headers['Content-Type'] = 'application/json';
     headers['Content-Length'] = Buffer.byteLength(payload);
   }
-  const r = await request(method, API_BASE + path, { headers, body: payload });
+  const r = await request(method, API_BASE + path + qs, { headers, body: payload });
   if (r.status >= 400) {
     throw new Error(`Sicoob ${method} ${path} → ${r.status}: ${JSON.stringify(r.data)}`);
   }
