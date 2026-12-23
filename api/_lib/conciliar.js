@@ -52,7 +52,7 @@ function normalizar(raw) {
   );
   return {
     id_baixa: idBaixa,
-    nosso_numero: nossoNumero ? String(nossoNumero) : null,
+    nosso_numero: nossoNumero ? String(nossoNumero).replace(/^0+(?=\d)/, '') : null,
     seu_numero: pick(d, 'seuNumero') ? String(pick(d, 'seuNumero')) : null,
     codigo_barras: pick(d, 'codigoBarrasBoleto', 'codigoBarras') || null,
     valor_boleto: Number(pick(d, 'valorBoleto', 'valorTitulo', 'valor') || 0),
@@ -90,7 +90,7 @@ async function localizarBoleto(ev, egestor) {
 
   if (cands.length === 1) return { boleto: cands[0] };
   if (cands.length === 0) {
-    return { erro: `Nenhum boleto em aberto no eGestor com vencimento ${ev.data_vencimento} e valor ${ev.valor_boleto}.` };
+    return { semAberto: true, erro: `Nenhum boleto em aberto no eGestor com vencimento ${ev.data_vencimento} e valor ${ev.valor_boleto}.` };
   }
   return {
     erro: `${cands.length} boletos em aberto com mesmo vencimento, valor e pagador (códigos ${cands
@@ -137,7 +137,12 @@ async function processar(raw, origem, deps) {
   const modo = deps.modo || 'simulacao';
   const ev = normalizar(raw);
 
-  const existente = await store.buscarEvento(ev.id_baixa);
+  let existente = await store.buscarEvento(ev.id_baixa);
+  // O arquivo de movimentação pode identificar o pagamento de outro jeito: usa o nosso número
+  if (!existente && ev.nosso_numero && store.buscarPorNossoNumero) {
+    const mesmo = await store.buscarPorNossoNumero(ev.nosso_numero, ev.data_pagamento);
+    if (mesmo && ['baixado', 'ignorado', 'pendente'].includes(mesmo.status)) return mesmo;
+  }
   if (existente && ['baixado', 'ignorado'].includes(existente.status)) return existente;
   if (existente && existente.status === 'simulado' && modo !== 'real') return existente;
 
@@ -156,7 +161,11 @@ async function processar(raw, origem, deps) {
     }
 
     const achado = await localizarBoleto(ev, egestor);
-    if (achado.erro) return salvar('pendente', { detalhe: achado.erro });
+    if (achado.erro) {
+      // Conferência diária: sem boleto em aberto quase sempre é pagamento já baixado — não polui a tabela
+      if (origem === 'movimentacao' && !existente && achado.semAberto) return { ...base, status: 'sem_aberto' };
+      return salvar('pendente', { detalhe: achado.erro });
+    }
 
     const plano = await planejarBaixas(ev, achado.boleto, egestor);
     const boletoCod = achado.boleto.codigo;
