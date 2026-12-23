@@ -40,6 +40,7 @@ export default function ConciliacaoSicoob() {
   const [carregando, setCarregando] = useState(false)
   const [rodando, setRodando] = useState(false)
   const [mensagem, setMensagem] = useState(null)
+  const [detalheAberto, setDetalheAberto] = useState(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -193,6 +194,19 @@ export default function ConciliacaoSicoob() {
             ) : null}
             {atencao && it.detalhe && (
               <div style={{ fontSize: 12, marginTop: 8, background: st.fundo, color: TEXT, borderRadius: 8, padding: '6px 8px' }}>{it.detalhe}</div>
+            )}
+            <button onClick={() => setDetalheAberto(detalheAberto === it.id ? null : it.id)} style={{ marginTop: 8, background: 'none', border: 'none', color: ACCENT, fontSize: 12, fontWeight: 700, padding: 0, cursor: 'pointer' }}>
+              {detalheAberto === it.id ? '▲ Ocultar detalhes' : '▼ Ver detalhes'}
+            </button>
+            {detalheAberto === it.id && (
+              <div style={{ marginTop: 6, fontSize: 11, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}`, borderRadius: 8, padding: '8px 10px', wordBreak: 'break-word' }}>
+                <div style={{ marginBottom: 4 }}><b>Origem:</b> {it.origem === 'webhook' ? 'aviso na hora (webhook)' : 'conferência diária (arquivo do Sicoob)'}</div>
+                {it.detalhe && <div style={{ marginBottom: 4 }}><b>Resultado:</b> {it.detalhe}</div>}
+                <div style={{ fontWeight: 700, margin: '6px 0 2px' }}>Dados enviados pelo Sicoob:</div>
+                {Object.entries((it.payload && (it.payload.dados || it.payload)) || {}).map(([k, v]) => (
+                  <div key={k}><span style={{ color: MUTED }}>{k}:</span> {typeof v === 'object' ? JSON.stringify(v) : String(v)}</div>
+                ))}
+              </div>
             )}
           </div>
         )
