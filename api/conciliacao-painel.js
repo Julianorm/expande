@@ -25,7 +25,7 @@ async function listar(q) {
   let consulta = db()
     .from('conciliacao_sicoob')
     .select(
-      'id, status, origem, data_pagamento, data_vencimento, nome_pagador, valor_boleto, valor_pago, egestor_boleto, egestor_recebimentos, detalhe, criado_em'
+      'id, status, origem, data_pagamento, data_vencimento, nome_pagador, valor_boleto, valor_pago, egestor_boleto, egestor_recebimentos, detalhe, criado_em, payload'
     )
     .order('data_pagamento', { ascending: false, nullsFirst: false })
     .order('criado_em', { ascending: false })
