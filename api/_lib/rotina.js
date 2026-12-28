@@ -4,7 +4,7 @@ const { unzipSync, strFromU8 } = require('fflate');
 const sicoob = require('./sicoob');
 const egestor = require('./egestor');
 const store = require('./db');
-const { processar, hojeLocal } = require('./conciliar');
+const { processar, hojeLocal, normalizar } = require('./conciliar');
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,17 +49,58 @@ async function buscarLiquidacoes(dataInicial, dataFinal) {
   return { codigo, registros };
 }
 
+async function repararRegistros(eg) {
+  const out = { corrigidos: 0, removidos: 0 };
+  for (const reg of await store.registrosDaMovimentacaoIncompletos()) {
+    const ev = normalizar(reg.payload || {});
+    const repetido = ev.codigo_barras ? await store.buscarPorCodigoBarras(ev.codigo_barras, reg.id_baixa) : null;
+    if (repetido && repetido.origem === 'webhook') {
+      await store.apagarEvento(reg.id_baixa);
+      out.removidos++;
+      continue;
+    }
+    const campos = { valor_pago: ev.valor_pago || reg.valor_pago, codigo_barras: ev.codigo_barras || reg.codigo_barras };
+    const codBoleto = /^\d+$/.test(String(ev.seu_numero || '')) ? Number(ev.seu_numero) : reg.egestor_boleto;
+    if (codBoleto) {
+      try {
+        const b = await eg.boleto(codBoleto);
+        const bol = b && b.data ? b.data : b;
+        if (bol && Math.round(Number(bol.valor) * 100) === Math.round(Number(ev.valor_boleto) * 100)) {
+          campos.nome_pagador = bol.contatoNome || bol.nomeContato || reg.nome_pagador;
+          campos.egestor_boleto = codBoleto;
+        }
+      } catch { /* mantém como está */ }
+    }
+    await store.atualizarEvento(reg.id_baixa, campos);
+    out.corrigidos++;
+  }
+  return out;
+}
+
 async function executar({ debug = false } = {}) {
   const modo = process.env.CONCILIACAO_MODO;
   // Guarda a lista de boletos em aberto por vencimento durante a execução (poupa o limite do eGestor)
   const memo = {};
+  const jaBaixados = new Set();
   const egestorRodada = {
     ...egestor,
-    boletosAbertosPorVencimento: (d) => (memo[d] = memo[d] || egestor.boletosAbertosPorVencimento(d)),
+    boletosAbertosPorVencimento: async (d) => {
+      memo[d] = memo[d] || egestor.boletosAbertosPorVencimento(d);
+      return (await memo[d]).filter((b) => !jaBaixados.has(String(b.codigo)));
+    },
+    marcarBaixado: (codigo) => jaBaixados.add(String(codigo)),
   };
   const deps = { egestor: egestorRodada, store, modo };
   const relatorio = { modo: modo === 'real' ? 'real' : 'simulacao', contagem: {} };
   const contar = (s) => (relatorio.contagem[s] = (relatorio.contagem[s] || 0) + 1);
+
+  // Acerta registros antigos da conferência diária que ficaram sem nome/valor ou repetidos
+  try {
+    const r = await repararRegistros(egestor);
+    if (r.corrigidos || r.removidos) relatorio.reparo = r;
+  } catch (err) {
+    relatorio.erroReparo = String(err.message || err).slice(0, 300);
+  }
 
   try {
     if (!process.env.SICOOB_NUMERO_CLIENTE) {
