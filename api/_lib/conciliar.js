@@ -90,25 +90,47 @@ const cpfCnpjDoContato = (c) => {
 };
 
 // Encontra o boleto em aberto no eGestor que corresponde ao pagamento
+// Atalho: o seuNumero do Sicoob é o código do boleto no eGestor. Confere valor e vencimento.
+// Devolve { boleto } ou { motivo } (por que o atalho não serviu).
 async function porSeuNumero(ev, egestor) {
-  if (!/^\d+$/.test(String(ev.seu_numero || '')) || !egestor.boleto) return null;
+  const seu = String(ev.seu_numero || '');
+  if (!/^\d+$/.test(seu) || !egestor.boleto) return { motivo: null };
   let b;
   try {
-    const r = await egestor.boleto(Number(ev.seu_numero));
+    const r = await egestor.boleto(Number(seu));
     b = r && r.data ? r.data : r;
-  } catch {
-    return null;
+  } catch (e) {
+    return { motivo: `boleto ${seu} não encontrado no eGestor` };
   }
-  if (!b || centavos(b.valor) !== centavos(ev.valor_boleto)) return null;
-  if (ev.data_vencimento && b.dtVenc && b.dtVenc !== ev.data_vencimento) return null;
-  if (!b.codigo) b.codigo = Number(ev.seu_numero);
-  if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) return null;
+  if (!b) return { motivo: `boleto ${seu} não encontrado no eGestor` };
+  if (centavos(b.valor) !== centavos(ev.valor_boleto)) return { motivo: `boleto ${seu} tem valor ${b.valor}` };
+  if (ev.data_vencimento && b.dtVenc && b.dtVenc !== ev.data_vencimento) return { motivo: `boleto ${seu} vence em ${b.dtVenc}` };
+  if (!b.codigo) b.codigo = Number(seu);
+  if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) {
+    // O detalhe pode não trazer os recebimentos: procura o mesmo boleto na listagem do vencimento
+    const venc = b.dtVenc || ev.data_vencimento;
+    if (venc && egestor.boletosPorVencimento) {
+      try {
+        const doDia = await egestor.boletosPorVencimento(venc);
+        const igual = doDia.find((x) => String(x.codigo) === seu);
+        if (igual && Array.isArray(igual.codRecebimentos)) b.codRecebimentos = igual.codRecebimentos;
+        if (!b.contatoNome && igual) b.contatoNome = igual.contatoNome;
+      } catch { /* segue sem */ }
+    }
+  }
+  if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) return { motivo: `boleto ${seu} sem recebimento vinculado` };
   return { boleto: b };
 }
 
 async function localizarBoleto(ev, egestor) {
   const exato = await porSeuNumero(ev, egestor);
-  if (exato) return exato;
+  if (exato.boleto) return exato;
+  const r = await localizarPorValor(ev, egestor);
+  if (r.erro && exato.motivo) r.erro += ` (pelo número: ${exato.motivo})`;
+  return r;
+}
+
+async function localizarPorValor(ev, egestor) {
   if (!ev.data_vencimento) return { erro: 'Pagamento sem data de vencimento; não dá para cruzar.' };
   const abertos = await egestor.boletosAbertosPorVencimento(ev.data_vencimento);
   let cands = abertos.filter((b) => centavos(b.valor) === centavos(ev.valor_boleto));

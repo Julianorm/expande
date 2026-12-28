@@ -53,9 +53,22 @@ async function boletosAbertosPorVencimento(dtVenc) {
   return todos;
 }
 
+// Todos os boletos (abertos e pagos) com vencimento numa data
+async function boletosPorVencimento(dtVenc) {
+  const todos = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await call('GET', '/boletos', { query: { dtTipo: 'dtVenc', dtIni: dtVenc, dtFim: dtVenc, page } });
+    const itens = lista(res);
+    todos.push(...itens);
+    if (itens.length < 50) break;
+  }
+  return todos;
+}
+
 module.exports = {
   call,
   boletosAbertosPorVencimento,
+  boletosPorVencimento,
   boleto: (codigo) => call('GET', `/boletos/${codigo}`),
   contato: (codigo) => call('GET', `/contatos/${codigo}`),
   recebimento: (codigo) => call('GET', `/recebimentos/${codigo}`),
