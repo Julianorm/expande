@@ -39,6 +39,15 @@ function hojeLocal(deslocDias = 0) {
   return dataLocal(new Date(Date.now() + deslocDias * 86400000).toISOString());
 }
 
+// Valor pago: o aviso traz valorPagamento; o arquivo de movimentação traz o título e os ajustes
+function valorPagoDe(d) {
+  const direto = pick(d, 'valorPagamento', 'valorPago', 'valorLiquidado', 'valorRecebido');
+  if (direto !== undefined) return Number(direto);
+  if (d.valorTitulo === undefined) return 0;
+  const n = (k) => Number(d[k] || 0);
+  return Math.round((n('valorTitulo') + n('valorMora') + n('valorMulta') - n('valorDesconto') - n('valorAbatimento')) * 100) / 100;
+}
+
 // Aceita o formato do webhook ({ idWebhook, tipoMovimento, dados: {...} }) e registros do arquivo de movimentação
 function normalizar(raw) {
   const d = raw && raw.dados ? raw.dados : raw || {};
@@ -56,12 +65,13 @@ function normalizar(raw) {
     seu_numero: pick(d, 'seuNumero') ? String(pick(d, 'seuNumero')) : null,
     codigo_barras: pick(d, 'codigoBarrasBoleto', 'codigoBarras') || null,
     valor_boleto: Number(pick(d, 'valorBoleto', 'valorTitulo', 'valor') || 0),
-    valor_pago: Number(pick(d, 'valorPagamento', 'valorPago', 'valorLiquidado', 'valorRecebido') || 0),
+    valor_pago: valorPagoDe(d),
     data_pagamento: dataPagamento || null,
     data_vencimento: dataLocal(pick(d, 'dataVencimento', 'dataVencimentoTitulo')) || null,
     cpf_cnpj_pagador: digitos(pick(d, 'cpfCnpjPagador', 'numeroCpfCnpjPagador')) || null,
     nome_pagador: pick(d, 'nomePagador') || null,
     cancelamento: pick(d, 'cancelamentoBaixa') === true,
+    data_credito: dataLocal(pick(d, 'dataPrevisaoCredito', 'dataCredito')) || null,
   };
 }
 
@@ -71,7 +81,25 @@ const cpfCnpjDoContato = (c) => {
 };
 
 // Encontra o boleto em aberto no eGestor que corresponde ao pagamento
+async function porSeuNumero(ev, egestor) {
+  if (!/^\d+$/.test(String(ev.seu_numero || '')) || !egestor.boleto) return null;
+  let b;
+  try {
+    const r = await egestor.boleto(Number(ev.seu_numero));
+    b = r && r.data ? r.data : r;
+  } catch {
+    return null;
+  }
+  if (!b || centavos(b.valor) !== centavos(ev.valor_boleto)) return null;
+  if (ev.data_vencimento && b.dtVenc && b.dtVenc !== ev.data_vencimento) return null;
+  if (!b.codigo) b.codigo = Number(ev.seu_numero);
+  if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) return null;
+  return { boleto: b };
+}
+
 async function localizarBoleto(ev, egestor) {
+  const exato = await porSeuNumero(ev, egestor);
+  if (exato) return exato;
   if (!ev.data_vencimento) return { erro: 'Pagamento sem data de vencimento; não dá para cruzar.' };
   const abertos = await egestor.boletosAbertosPorVencimento(ev.data_vencimento);
   let cands = abertos.filter((b) => centavos(b.valor) === centavos(ev.valor_boleto));
@@ -143,6 +171,11 @@ async function processar(raw, origem, deps) {
     const mesmo = await store.buscarPorNossoNumero(ev.nosso_numero, ev.data_pagamento);
     if (mesmo && ['baixado', 'ignorado', 'pendente'].includes(mesmo.status)) return mesmo;
   }
+  // Conferência diária: o mesmo boleto (código de barras) já veio pelo aviso na hora
+  if (!existente && origem === 'movimentacao' && ev.codigo_barras && store.buscarPorCodigoBarras) {
+    const mesmo = await store.buscarPorCodigoBarras(ev.codigo_barras);
+    if (mesmo) return mesmo;
+  }
   if (existente && ['baixado', 'ignorado'].includes(existente.status)) return existente;
   if (existente && existente.status === 'simulado' && modo !== 'real') return existente;
 
@@ -152,6 +185,7 @@ async function processar(raw, origem, deps) {
     payload: existente && existente.payload ? existente.payload : raw,
   };
   delete base.cancelamento;
+  delete base.data_credito;
 
   const salvar = (status, extra = {}) => store.salvarEvento({ ...base, status, ...extra });
 
@@ -167,15 +201,20 @@ async function processar(raw, origem, deps) {
       return salvar('pendente', { detalhe: achado.erro });
     }
 
+    // O arquivo de movimentação não traz o nome: usa o do boleto no eGestor
+    if (!base.nome_pagador) base.nome_pagador = achado.boleto.contatoNome || achado.boleto.nomeContato || null;
+
     const plano = await planejarBaixas(ev, achado.boleto, egestor);
     const boletoCod = achado.boleto.codigo;
+    // Tira o boleto da lista de "em aberto" guardada nesta rodada (evita casar outro pagamento com ele)
+    if (egestor.marcarBaixado) egestor.marcarBaixado(boletoCod);
     if (plano.jaQuitado) {
       return salvar('ignorado', { egestor_boleto: boletoCod, detalhe: 'Recebimento já estava quitado no eGestor.' });
     }
     if (plano.erro) return salvar('pendente', { egestor_boleto: boletoCod, detalhe: plano.erro });
 
     const dtPgto = ev.data_pagamento || hojeLocal();
-    const dtCred = proximoDiaUtil(dtPgto); // boleto: crédito no dia útil seguinte
+    const dtCred = ev.data_credito || proximoDiaUtil(dtPgto); // Sicoob informa; senão, dia útil seguinte
     const resumo = plano.baixas.map((b) => `recebimento ${b.codigo}: R$ ${b.valor.toFixed(2)}`).join('; ');
     const comum = {
       egestor_boleto: boletoCod,

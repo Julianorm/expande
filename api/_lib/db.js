@@ -68,4 +68,40 @@ async function buscarPorNossoNumero(nossoNumero, dataPagamento) {
   return (data && data[0]) || null;
 }
 
-module.exports = { db, buscarEvento, salvarEvento, eventosParaReprocessar, numeroClienteDosAvisos, buscarPorNossoNumero };
+// Pagamento já registrado com o mesmo código de barras (aviso na hora e arquivo usam o mesmo)
+async function buscarPorCodigoBarras(codigoBarras, excluirIdBaixa) {
+  let q = db().from(TABELA).select('*').eq('codigo_barras', String(codigoBarras));
+  if (excluirIdBaixa) q = q.neq('id_baixa', excluirIdBaixa);
+  const { data, error } = await q.order('criado_em', { ascending: true }).limit(1);
+  if (error) throw error;
+  return (data && data[0]) || null;
+}
+
+async function registrosDaMovimentacaoIncompletos() {
+  const { data, error } = await db()
+    .from(TABELA)
+    .select('*')
+    .eq('origem', 'movimentacao')
+    .or('nome_pagador.is.null,valor_pago.eq.0')
+    .limit(50);
+  if (error) throw error;
+  return data || [];
+}
+
+async function apagarEvento(idBaixa) {
+  const { error } = await db().from(TABELA).delete().eq('id_baixa', idBaixa);
+  if (error) throw error;
+}
+
+async function atualizarEvento(idBaixa, campos) {
+  const { error } = await db()
+    .from(TABELA)
+    .update({ ...campos, atualizado_em: new Date().toISOString() })
+    .eq('id_baixa', idBaixa);
+  if (error) throw error;
+}
+
+module.exports = {
+  db, buscarEvento, salvarEvento, eventosParaReprocessar, numeroClienteDosAvisos, buscarPorNossoNumero,
+  buscarPorCodigoBarras, registrosDaMovimentacaoIncompletos, apagarEvento, atualizarEvento,
+};
