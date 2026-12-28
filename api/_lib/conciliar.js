@@ -75,9 +75,18 @@ function normalizar(raw) {
   };
 }
 
+// CPF/CNPJ do contato no eGestor: tenta os nomes de campo conhecidos e, se não achar,
+// qualquer valor com 11 ou 14 dígitos (CPF ou CNPJ)
 const cpfCnpjDoContato = (c) => {
-  const x = c && (c.data || c);
-  return digitos(pick(x || {}, 'cpfcnpj', 'cpfCnpj', 'cnpj', 'cpf', 'documento'));
+  const x = (c && (c.data || c)) || {};
+  const conhecido = digitos(pick(x, 'cpfcnpj', 'cpfCnpj', 'CPFCNPJ', 'cnpj', 'cpf', 'documento', 'cnpjCpf'));
+  if (conhecido) return conhecido;
+  for (const v of Object.values(x)) {
+    if (typeof v !== 'string' && typeof v !== 'number') continue;
+    const d = digitos(v);
+    if ((d.length === 11 || d.length === 14) && /[./-]|^\d+$/.test(String(v))) return d;
+  }
+  return '';
 };
 
 // Encontra o boleto em aberto no eGestor que corresponde ao pagamento

@@ -119,7 +119,7 @@ async function executar({ debug = false } = {}) {
   }
 
   // Tenta de novo o que falhou antes (e, no modo real, o que estava só simulado)
-  const status = modo === 'real' ? ['erro', 'recebido', 'simulado'] : ['erro', 'recebido'];
+  const status = modo === 'real' ? ['erro', 'recebido', 'simulado', 'pendente'] : ['erro', 'recebido', 'pendente'];
   for (const ev of await store.eventosParaReprocessar(status)) {
     contar('reprocessado_' + (await processar(ev.payload, ev.origem, deps)).status);
   }
