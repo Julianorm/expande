@@ -45,6 +45,25 @@ async function listar(q) {
   return { modo: process.env.CONCILIACAO_MODO === 'real' ? 'real' : 'simulacao', resumo, itens: data || [] };
 }
 
+// Marca um pendente/erro como resolvido à mão (conferido no eGestor). Não mexe no eGestor.
+async function resolver(body, user) {
+  const id = Number(body.id);
+  if (!id) throw new Error('registro não informado');
+  const { data: reg, error } = await db().from('conciliacao_sicoob').select('id, status, detalhe').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!reg) throw new Error('registro não encontrado');
+  if (!['pendente', 'erro'].includes(reg.status)) throw new Error('só pendentes ou com erro podem ser marcados como resolvidos');
+  const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const obs = String(body.observacao || '').trim().slice(0, 300);
+  const detalhe = `Resolvido manualmente por ${user.email || 'usuário'} em ${quando}${obs ? ': ' + obs : ''}. Antes: ${reg.detalhe || reg.status}`;
+  const { error: e2 } = await db()
+    .from('conciliacao_sicoob')
+    .update({ status: 'ignorado', detalhe: detalhe.slice(0, 1000), atualizado_em: new Date().toISOString() })
+    .eq('id', id);
+  if (e2) throw e2;
+  return { ok: true };
+}
+
 module.exports = async (req, res) => {
   try {
     const user = await usuarioPrivilegiado(req);
@@ -52,8 +71,9 @@ module.exports = async (req, res) => {
 
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-      if (body.acao !== 'rodar') return res.status(400).json({ erro: 'ação inválida' });
-      return res.status(200).json(await executar());
+      if (body.acao === 'rodar') return res.status(200).json(await executar());
+      if (body.acao === 'resolver') return res.status(200).json(await resolver(body, user));
+      return res.status(400).json({ erro: 'ação inválida' });
     }
     return res.status(200).json(await listar(req.query || {}));
   } catch (err) {

@@ -55,6 +55,18 @@ export default function ConciliacaoSicoob() {
 
   useEffect(() => { if (aberto) carregar() }, [aberto, carregar])
 
+  const marcarResolvido = async (it) => {
+    const obs = window.prompt(`Marcar como resolvido o pagamento de ${it.nome_pagador || 'pagador não informado'} (${moeda(it.valor_pago)})?\n\nIsso só muda a situação aqui no eXpande, não mexe no eGestor.\n\nObservação (opcional):`, 'Conferido no eGestor')
+    if (obs === null) return
+    try {
+      await chamar('/api/conciliacao-painel', { method: 'POST', body: JSON.stringify({ acao: 'resolver', id: it.id, observacao: obs }) })
+      setMensagem({ tipo: 'ok', texto: 'Marcado como resolvido.' })
+      await carregar()
+    } catch (e) {
+      setMensagem({ tipo: 'erro', texto: e.message })
+    }
+  }
+
   const rodarAgora = async () => {
     if (!window.confirm('Buscar agora no Sicoob os pagamentos de ontem e hoje e dar baixa no eGestor?')) return
     setRodando(true)
@@ -192,8 +204,13 @@ export default function ConciliacaoSicoob() {
             {Number(it.valor_pago) !== Number(it.valor_boleto) && it.valor_boleto ? (
               <div style={{ fontSize: 11, color: WARNING, marginTop: 6 }}>Valor do boleto: {moeda(it.valor_boleto)}</div>
             ) : null}
-            {atencao && it.detalhe && (
+            {(atencao || String(it.detalhe || '').startsWith('Resolvido manualmente')) && it.detalhe && (
               <div style={{ fontSize: 12, marginTop: 8, background: st.fundo, color: TEXT, borderRadius: 8, padding: '6px 8px' }}>{it.detalhe}</div>
+            )}
+            {atencao && (
+              <button onClick={() => marcarResolvido(it)} style={{ marginTop: 8, marginRight: 14, background: SUCCESS, color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                ✓ Marcar como resolvido
+              </button>
             )}
             <button onClick={() => setDetalheAberto(detalheAberto === it.id ? null : it.id)} style={{ marginTop: 8, background: 'none', border: 'none', color: ACCENT, fontSize: 12, fontWeight: 700, padding: 0, cursor: 'pointer' }}>
               {detalheAberto === it.id ? '▲ Ocultar detalhes' : '▼ Ver detalhes'}
