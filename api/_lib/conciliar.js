@@ -90,34 +90,31 @@ const cpfCnpjDoContato = (c) => {
 };
 
 // Encontra o boleto em aberto no eGestor que corresponde ao pagamento
-// Atalho: o seuNumero do Sicoob é o código do boleto no eGestor. Confere valor e vencimento.
-// Devolve { boleto } ou { motivo } (por que o atalho não serviu).
+// Atalho: o seuNumero do Sicoob é o código do boleto no eGestor. Procura na listagem do
+// vencimento (abertos e pagos) e confere o valor. Devolve { boleto } ou { motivo }.
 async function porSeuNumero(ev, egestor) {
   const seu = String(ev.seu_numero || '');
-  if (!/^\d+$/.test(seu) || !egestor.boleto) return { motivo: null };
-  let b;
-  try {
-    const r = await egestor.boleto(Number(seu));
-    b = r && r.data ? r.data : r;
-  } catch (e) {
-    return { motivo: `boleto ${seu} não encontrado no eGestor` };
+  if (!/^\d+$/.test(seu)) return { motivo: null };
+  let b = null;
+  if (ev.data_vencimento && egestor.boletosPorVencimento) {
+    try {
+      const doDia = await egestor.boletosPorVencimento(ev.data_vencimento);
+      b = doDia.find((x) => String(x.codigo) === seu) || null;
+      if (!b) return { motivo: `boleto ${seu} não está entre os ${doDia.length} boletos com vencimento ${ev.data_vencimento}` };
+    } catch (e) {
+      return { motivo: `erro ao listar boletos: ${String(e.message || e).slice(0, 150)}` };
+    }
+  } else if (egestor.boleto) {
+    try {
+      const r = await egestor.boleto(Number(seu));
+      b = r && r.data ? r.data : r;
+    } catch (e) {
+      return { motivo: `erro ao consultar boleto ${seu}: ${String(e.message || e).slice(0, 150)}` };
+    }
   }
   if (!b) return { motivo: `boleto ${seu} não encontrado no eGestor` };
   if (centavos(b.valor) !== centavos(ev.valor_boleto)) return { motivo: `boleto ${seu} tem valor ${b.valor}` };
-  if (ev.data_vencimento && b.dtVenc && b.dtVenc !== ev.data_vencimento) return { motivo: `boleto ${seu} vence em ${b.dtVenc}` };
   if (!b.codigo) b.codigo = Number(seu);
-  if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) {
-    // O detalhe pode não trazer os recebimentos: procura o mesmo boleto na listagem do vencimento
-    const venc = b.dtVenc || ev.data_vencimento;
-    if (venc && egestor.boletosPorVencimento) {
-      try {
-        const doDia = await egestor.boletosPorVencimento(venc);
-        const igual = doDia.find((x) => String(x.codigo) === seu);
-        if (igual && Array.isArray(igual.codRecebimentos)) b.codRecebimentos = igual.codRecebimentos;
-        if (!b.contatoNome && igual) b.contatoNome = igual.contatoNome;
-      } catch { /* segue sem */ }
-    }
-  }
   if (!Array.isArray(b.codRecebimentos) || !b.codRecebimentos.length) return { motivo: `boleto ${seu} sem recebimento vinculado` };
   return { boleto: b };
 }

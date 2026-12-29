@@ -81,6 +81,7 @@ async function executar({ debug = false } = {}) {
   const modo = process.env.CONCILIACAO_MODO;
   // Guarda a lista de boletos em aberto por vencimento durante a execução (poupa o limite do eGestor)
   const memo = {};
+  const memoTodos = {};
   const jaBaixados = new Set();
   const egestorRodada = {
     ...egestor,
@@ -89,6 +90,7 @@ async function executar({ debug = false } = {}) {
       return (await memo[d]).filter((b) => !jaBaixados.has(String(b.codigo)));
     },
     marcarBaixado: (codigo) => jaBaixados.add(String(codigo)),
+    boletosPorVencimento: (d) => (memoTodos[d] = memoTodos[d] || egestor.boletosPorVencimento(d)),
   };
   const deps = { egestor: egestorRodada, store, modo };
   const relatorio = { modo: modo === 'real' ? 'real' : 'simulacao', contagem: {} };
