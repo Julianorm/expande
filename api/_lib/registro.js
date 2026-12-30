@@ -116,7 +116,10 @@ async function existeNoSicoob(nossoNumero) {
   if (r.status === 200 && r.data && r.data.resultado) return { existe: true, boleto: r.data.resultado };
   if (r.status === 204 || r.status === 404) return { existe: false };
   const texto = JSON.stringify(r.data || '');
-  if (r.status === 400 && /n[aã]o\s+(foi\s+)?(encontrad|localizad)|inexistente|nenhum/i.test(texto)) return { existe: false };
+  // Resposta do Sicoob quando não existe: HTTP 400, código 5002, "Os dados do boleto informado não foram encontrados."
+  const msgs = (r.data && r.data.mensagens) || [];
+  if (r.status === 400 && msgs.some((m) => String(m.codigo) === '5002')) return { existe: false };
+  if (r.status === 400 && /n[aã]o\s+(foi|foram)?\s*(encontrad|localizad)|inexistente|nenhum/i.test(texto)) return { existe: false };
   throw new Error(`não consegui confirmar no Sicoob se o boleto já existe (HTTP ${r.status}: ${texto.slice(0, 200)})`);
 }
 
