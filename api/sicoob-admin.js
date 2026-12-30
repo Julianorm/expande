@@ -99,6 +99,18 @@ module.exports = async (req, res) => {
       if (!email) throw new Error('Configure AVISO_EMAIL (e-mail que o Sicoob avisa se o webhook falhar).');
       out.resposta = (await sicoob.registrarWebhook(url, email)).data;
       out.url = url.replace(/token=[^&]+/, 'token=***');
+    } else if (acao === 'consultar-boleto') {
+      // Só lê. Aceita ?boleto=CODIGO_EGESTOR (calcula o nosso número) ou ?nossoNumero=...
+      const { nossoNumeroDoBoleto } = require('./_lib/nosso-numero');
+      const nn = req.query.nossoNumero ? Number(req.query.nossoNumero) : nossoNumeroDoBoleto(Number(req.query.boleto));
+      out.nossoNumero = nn;
+      try {
+        const r = await sicoob.consultarBoleto(nn);
+        out.boleto = r.data && r.data.resultado ? r.data.resultado : r.data;
+        if (out.boleto && out.boleto.pagador) out.boleto.pagador = { nome: out.boleto.pagador.nome }; // não expõe dados do cliente
+      } catch (e) {
+        out.erro = String(e.message || e).slice(0, 500);
+      }
     } else if (acao === 'corrigir-datas') {
       out.itens = await corrigirDatas(req.query);
     } else {
