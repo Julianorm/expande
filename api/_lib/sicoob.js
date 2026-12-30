@@ -122,6 +122,9 @@ module.exports = {
     api('POST', '/boletos/movimentacoes', {
       body: { numeroCliente: numeroCliente(), tipoMovimento, dataInicial, dataFinal },
     }),
+  // Consulta um boleto já registrado (pelo nosso número)
+  consultarBoleto: (nossoNumero) =>
+    api('GET', '/boletos', { query: { numeroCliente: numeroCliente(), codigoModalidade: 1, nossoNumero } }),
   consultarMovimentacao: (codigoSolicitacao) =>
     api('GET', '/boletos/movimentacoes', { query: { numeroCliente: numeroCliente(), codigoSolicitacao } }),
   baixarArquivoMovimentacao: (codigoSolicitacao, idArquivo) =>
