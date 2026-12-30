@@ -65,8 +65,23 @@ async function boletosPorVencimento(dtVenc) {
   return todos;
 }
 
+// Boletos em aberto emitidos entre duas datas (yyyy-mm-dd)
+async function boletosAbertosEmitidos(dtIni, dtFim) {
+  const todos = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await call('GET', '/boletos', {
+      query: { situacaoBoleto: 10, dtTipo: 'dtEmissao', dtIni, dtFim, page },
+    });
+    const itens = lista(res);
+    todos.push(...itens);
+    if (itens.length < 50) break;
+  }
+  return todos;
+}
+
 module.exports = {
   call,
+  boletosAbertosEmitidos,
   boletosAbertosPorVencimento,
   boletosPorVencimento,
   boleto: (codigo) => call('GET', `/boletos/${codigo}`),

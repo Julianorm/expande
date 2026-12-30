@@ -4,6 +4,7 @@
 // Só para quem está logado no eXpande como administrador ou com perfil "financeiro".
 const { db } = require('./_lib/db');
 const { executar } = require('./_lib/rotina');
+const { executarRegistro, emissaoLimite } = require('./_lib/registro');
 
 const ADMIN_ID = '7ad867ea-496c-412c-8acd-5cc7c21eca0e';
 const STATUS = ['recebido', 'simulado', 'baixado', 'ignorado', 'pendente', 'erro'];
@@ -20,6 +21,28 @@ async function usuarioPrivilegiado(req) {
 }
 
 const dataValida = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? s : null);
+
+async function listarRegistros() {
+  const { data, error } = await db()
+    .from('registro_boletos')
+    .select('id, egestor_boleto, nosso_numero, status, valor, data_emissao, data_vencimento, nome_pagador, linha_digitavel, detalhe, atualizado_em, registrado_em')
+    .order('data_emissao', { ascending: false })
+    .order('egestor_boleto', { ascending: false })
+    .limit(300);
+  if (error) throw error;
+  const resumo = {};
+  for (const r of data || []) {
+    resumo[r.status] = resumo[r.status] || { quantidade: 0, total: 0 };
+    resumo[r.status].quantidade++;
+    resumo[r.status].total = Math.round((resumo[r.status].total + Number(r.valor || 0)) * 100) / 100;
+  }
+  return {
+    modo: process.env.REGISTRO_MODO === 'real' ? 'real' : 'simulacao',
+    proximaEmissao: emissaoLimite(),
+    resumo,
+    itens: data || [],
+  };
+}
 
 async function listar(q) {
   let consulta = db()
@@ -73,8 +96,10 @@ module.exports = async (req, res) => {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
       if (body.acao === 'rodar') return res.status(200).json(await executar());
       if (body.acao === 'resolver') return res.status(200).json(await resolver(body, user));
+      if (body.acao === 'registrar') return res.status(200).json(await executarRegistro());
       return res.status(400).json({ erro: 'ação inválida' });
     }
+    if ((req.query || {}).tipo === 'registros') return res.status(200).json(await listarRegistros());
     return res.status(200).json(await listar(req.query || {}));
   } catch (err) {
     console.error('conciliacao-painel', err);

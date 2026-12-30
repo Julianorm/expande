@@ -9,6 +9,10 @@
     {
       "path": "/api/conciliacao-diaria",
       "schedule": "17 10 * * *"
+    },
+    {
+      "path": "/api/registro-boletos",
+      "schedule": "2 20 * * *"
     }
   ]
 }
