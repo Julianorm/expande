@@ -3,7 +3,7 @@ const https = require('https');
 
 const AUTH_URL = 'https://auth.sicoob.com.br/auth/realms/cooperado/protocol/openid-connect/token';
 const API_BASE = 'https://api.sicoob.com.br/cobranca-bancaria/v3';
-const SCOPES = 'boletos_consulta webhooks_inclusao webhooks_consulta webhooks_alteracao';
+const SCOPES = 'boletos_consulta boletos_inclusao boletos_alteracao webhooks_inclusao webhooks_consulta webhooks_alteracao';
 
 function fixPem(s) {
   return (s || '').replace(/\\n/g, '\n').trim();
