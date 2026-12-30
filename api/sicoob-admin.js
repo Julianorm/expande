@@ -99,6 +99,14 @@ module.exports = async (req, res) => {
       if (!email) throw new Error('Configure AVISO_EMAIL (e-mail que o Sicoob avisa se o webhook falhar).');
       out.resposta = (await sicoob.registrarWebhook(url, email)).data;
       out.url = url.replace(/token=[^&]+/, 'token=***');
+    } else if (acao === 'registrar-um') {
+      // Teste: registra DE VERDADE um boleto específico (?boleto=CODIGO), mesmo em modo simulação
+      // e sem esperar as 24h. Não registra se o Sicoob já tiver o boleto.
+      const { executarRegistro } = require('./_lib/registro');
+      if (!req.query.boleto) throw new Error('informe &boleto=CODIGO_DO_BOLETO_NO_EGESTOR');
+      out.resultado = await executarRegistro({ limite: 1, apenasBoleto: req.query.boleto, forcarReal: true, ignorarPrazo: true });
+      const { data } = await db().from('registro_boletos').select('*').eq('egestor_boleto', Number(req.query.boleto)).maybeSingle();
+      out.registro = data;
     } else if (acao === 'consultar-boleto') {
       // Só lê. Aceita ?boleto=CODIGO_EGESTOR (calcula o nosso número) ou ?nossoNumero=...
       const { nossoNumeroDoBoleto } = require('./_lib/nosso-numero');

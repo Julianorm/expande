@@ -4,6 +4,7 @@ import{supabase}from './lib/supabase'
 import logoBase64 from './lib/logoBase64'
 import{useAuth}from './lib/useAuth'
 import ConciliacaoSicoob from './pages/ConciliacaoSicoob'
+import RegistroBoletos from './pages/RegistroBoletos'
 const ACCENT='#2563EB',ACCENT_LIGHT='#EFF6FF',SUCCESS='#16A34A',WARNING='#D97706',DANGER='#DC2626',SURFACE='#F8FAFC',CARD='#FFFFFF',BORDER='#E2E8F0',TEXT='#0F172A',MUTED='#64748B'
 const fmt=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const today=()=>new Date().toISOString().split('T')[0]
@@ -1367,6 +1368,7 @@ return view==='compras'?<>
 </div>}
 {activeTab==='config'&&isPrivileged&&<div>
 <ConciliacaoSicoob/>
+<RegistroBoletos/>
 {user?.id===ADMIN_ID&&<>
 <div style={{background:CARD,border:`1px solid ${BORDER}`,borderRadius:12,padding:'14px 16px',marginBottom:12}}>
 <div style={{fontWeight:700,fontSize:14,marginBottom:12}}>⚙️ Configurações</div>

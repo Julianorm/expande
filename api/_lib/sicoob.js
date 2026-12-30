@@ -80,7 +80,7 @@ async function getToken() {
   return tokenCache.token;
 }
 
-async function api(method, path, { query, body } = {}) {
+async function api(method, path, { query, body, semErro = false } = {}) {
   const token = await getToken();
   const qs = query ? '?' + new URLSearchParams(query).toString() : '';
   const payload = body ? JSON.stringify(body) : undefined;
@@ -94,7 +94,7 @@ async function api(method, path, { query, body } = {}) {
     headers['Content-Length'] = Buffer.byteLength(payload);
   }
   const r = await request(method, API_BASE + path + qs, { headers, body: payload });
-  if (r.status >= 400) {
+  if (r.status >= 400 && !semErro) {
     throw new Error(`Sicoob ${method} ${path} → ${r.status}: ${JSON.stringify(r.data)}`);
   }
   return r;
@@ -122,6 +122,10 @@ module.exports = {
     api('POST', '/boletos/movimentacoes', {
       body: { numeroCliente: numeroCliente(), tipoMovimento, dataInicial, dataFinal },
     }),
+  // Consulta sem lançar erro: devolve { status, data } (para saber se o boleto já existe)
+  consultarBoletoBruto: (nossoNumero) =>
+    api('GET', '/boletos', { query: { numeroCliente: numeroCliente(), codigoModalidade: 1, nossoNumero }, semErro: true }),
+  incluirBoleto: (boleto) => api('POST', '/boletos', { body: boleto, semErro: true }),
   // Consulta um boleto já registrado (pelo nosso número)
   consultarBoleto: (nossoNumero) =>
     api('GET', '/boletos', { query: { numeroCliente: numeroCliente(), codigoModalidade: 1, nossoNumero } }),
