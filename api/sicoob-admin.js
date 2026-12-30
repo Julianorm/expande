@@ -99,6 +99,32 @@ module.exports = async (req, res) => {
       if (!email) throw new Error('Configure AVISO_EMAIL (e-mail que o Sicoob avisa se o webhook falhar).');
       out.resposta = (await sicoob.registrarWebhook(url, email)).data;
       out.url = url.replace(/token=[^&]+/, 'token=***');
+    } else if (acao === 'amostra-venda') {
+      // Só lê: mostra uma venda do eGestor como a API entrega (itens, custo, situação, palavras-chave)
+      // e o cadastro dos produtos dela. Também testa se a listagem de vendas traz os itens.
+      const cod = req.query.venda;
+      if (!cod) throw new Error('informe &venda=CODIGO_DA_VENDA');
+      const venda = await egestor.call('GET', `/vendas/${cod}`);
+      out.venda = venda;
+      const v = venda && venda.data ? venda.data : venda;
+      const itens = (v && (v.produtos || v.itens)) || [];
+      out.produtos = [];
+      for (const it of itens.slice(0, 3)) {
+        const codProd = it.codProduto || it.codigoProduto || it.codigo;
+        if (codProd) out.produtos.push(await egestor.call('GET', `/produtos/${codProd}`).catch((e) => ({ erro: e.message })));
+      }
+      const dt = (v && v.dtVenda) || null;
+      if (dt) {
+        out.listagemComItens = await egestor
+          .call('GET', '/vendas', { query: { dtIni: dt, dtFim: dt, page: 1, fields: 'codigo,dtVenda,situacao,tags,valorTotal,produtos' } })
+          .then((r) => { const l = Array.isArray(r) ? r : (r && r.data) || []; return { quantidade: l.length, primeira: l[0] || null }; })
+          .catch((e) => ({ erro: e.message }));
+      }
+      out.recebimentoAmostra = await egestor
+        .call('GET', '/recebimentos', { query: { dtTipo: 'dtComp', dtIni: '2026-11-01', dtFim: '2026-11-30', page: 1 } })
+        .then((r) => { const l = Array.isArray(r) ? r : (r && r.data) || []; return { primeira: l[0] || null, chaves: r && !Array.isArray(r) ? Object.keys(r) : null }; })
+        .catch((e) => ({ erro: e.message }));
+      out.planoContas = await egestor.call('GET', '/planoContas').catch((e) => ({ erro: e.message }));
     } else if (acao === 'registrar-um') {
       // Teste: registra DE VERDADE um boleto específico (?boleto=CODIGO), mesmo em modo simulação
       // e sem esperar as 24h. Não registra se o Sicoob já tiver o boleto.
