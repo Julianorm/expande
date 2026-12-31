@@ -99,6 +99,10 @@ module.exports = async (req, res) => {
       if (!email) throw new Error('Configure AVISO_EMAIL (e-mail que o Sicoob avisa se o webhook falhar).');
       out.resposta = (await sicoob.registrarWebhook(url, email)).data;
       out.url = url.replace(/token=[^&]+/, 'token=***');
+    } else if (acao === 'dre-teste') {
+      out.resultado = await require('./_lib/dre-sync').testarFiltros();
+    } else if (acao === 'dre-sync') {
+      out.resultado = await require('./_lib/dre-sync').executarSync({});
     } else if (acao === 'amostra-venda') {
       // Só lê: mostra uma venda do eGestor como a API entrega (itens, custo, situação, palavras-chave)
       // e o cadastro dos produtos dela. Também testa se a listagem de vendas traz os itens.
