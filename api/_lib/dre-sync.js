@@ -237,6 +237,9 @@ function sincronizarLancamentos(orc, estado, u) {
     aoTerminar: async (st) => {
       const { error } = await db().from('dre_lancamentos').delete().gte('dt_comp', dtIni).lte('dt_comp', dtFim).neq('lote', st.lote);
       if (error) throw error;
+      // Os sem categoria são abertos de novo a cada passada: a lista não avisa quando a categoria é preenchida no eGestor
+      const { error: e2 } = await db().from('dre_lancamentos').update({ cod_plano: null }).gte('dt_comp', dtIni).lte('dt_comp', dtFim).eq('cod_plano', 0);
+      if (e2) throw e2;
     },
   });
 }
@@ -501,6 +504,9 @@ async function marcarMesParaAtualizar(ano, mes) {
   const { dtIni, dtFim } = limitesDoMes(ano, mes);
   const { error } = await db().from('dre_vendas').update({ precisa_detalhe: true }).gte('dt_venda', dtIni).lte('dt_venda', dtFim);
   if (error) throw error;
+  // Abre de novo os lançamentos, para pegar troca de categoria (o nome atual fica valendo até lá)
+  const { error: e2 } = await db().from('dre_lancamentos').update({ cod_plano: null }).gte('dt_comp', dtIni).lte('dt_comp', dtFim);
+  if (e2) throw e2;
 }
 
 // Teste rápido dos filtros da API do eGestor (usado uma vez, antes de ligar)

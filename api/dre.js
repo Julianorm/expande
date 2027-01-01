@@ -124,11 +124,14 @@ async function detalhe(ano, mes, linha) {
   const mapa = (est && est.valor && est.valor.mapa) || {};
   const itens = [];
   for (const c of cats) {
+    // "(SEM CATEGORIA)" é o nome que dre_valores dá aos lançamentos sem plano de contas
+    const semCategoria = norm(c.cat) === '(SEM CATEGORIA)';
     const cods = Object.entries(mapa).filter(([, nome]) => norm(nome) === norm(c.cat)).map(([cod]) => cod);
-    if (!cods.length) continue;
+    if (!semCategoria && !cods.length) continue;
     let q = db().from('dre_lancamentos')
       .select('tipo, codigo, dt_comp, dt_venc, dt_pgto, valor, contato, descricao, plano, situacao')
-      .in('cod_plano', cods).gte('dt_comp', dtIni).lte('dt_comp', dtFim);
+      .gte('dt_comp', dtIni).lte('dt_comp', dtFim);
+    q = semCategoria ? q.is('plano', null) : q.in('cod_plano', cods);
     if (c.lado) q = q.eq('tipo', c.lado);
     const { data, error } = await q.order('dt_comp').limit(2000);
     if (error) throw error;
@@ -176,7 +179,7 @@ module.exports = async (req, res) => {
         const mes = Number(b.mes);
         if (!ano || !(mes >= 1 && mes <= 12)) return res.status(400).json({ erro: 'Mês inválido.' });
         await marcarMesParaAtualizar(ano, mes);
-        return res.status(200).json({ ok: true, mensagem: `${pad(mes)}/${ano} vai ser copiado de novo nos próximos minutos.` });
+        return res.status(200).json({ ok: true, mensagem: `${pad(mes)}/${ano} vai ser copiado de novo. Pode levar mais de uma hora para terminar.` });
       }
       if (b.acao === 'sincronizar') return res.status(200).json(await executarSync({}));
       return res.status(400).json({ erro: 'Ação desconhecida.' });
