@@ -161,25 +161,6 @@ function proximaUnidade(estado) {
   return unidades[0] || null;
 }
 
-function linhaDeLancamento(tipo, l, planos, lote) {
-  const codPlano = l.codPlanoContas || l.codPlanoConta || l.codPlano || (l.planoContas && l.planoContas.codigo) || null;
-  const nomePlano = (codPlano && planos[codPlano]) || l.nomePlanoContas || (l.planoContas && l.planoContas.nome) || null;
-  return {
-    tipo,
-    codigo: l.codigo,
-    dt_comp: dataOuNull(l.dtComp),
-    dt_venc: dataOuNull(l.dtVenc),
-    dt_pgto: dataOuNull(l.dtPgto),
-    situacao: l.situacao != null ? Number(l.situacao) : null,
-    cod_plano: codPlano,
-    plano: nomePlano ? String(nomePlano).trim() : null,
-    valor: num(l.valor),
-    descricao: l.descricao || null,
-    contato: l.nomeContato || l.contatoNome || (l.contato && l.contato.nome) || null,
-    lote,
-  };
-}
-
 // Percorre uma lista paginada do eGestor gravando as páginas; devolve true quando termina
 async function percorrer(orc, estado, u, { fases, query, gravar, aoTerminar }) {
   let st = { fase: 0, page: 1, lote: `${u.chave}:${Date.now()}`, inicio: new Date().toISOString(), ...u.st };
@@ -204,21 +185,54 @@ async function percorrer(orc, estado, u, { fases, query, gravar, aoTerminar }) {
   return false;
 }
 
-async function gravarLancamentos(tipo, itens, lote, estado, filtro) {
-  const planos = (estado.planos && estado.planos.mapa) || {};
-  const linhas = itens.map((l) => linhaDeLancamento(tipo, l, planos, lote)).filter(filtro || (() => true));
-  if (!linhas.length) return;
-  const { error } = await db().from('dre_lancamentos').upsert(linhas, { onConflict: 'tipo,codigo' });
+// A lista de recebimentos/pagamentos do eGestor vem resumida (codigo, descricao, valor, data, situacao,
+// nomeContato), sem categoria nem as outras datas. "data" é a data do filtro usado (dtTipo).
+// Aqui só se registra o lançamento; a categoria e as datas vêm depois, abrindo um por um (cod_plano vazio = falta abrir).
+async function gravarResumo(tipo, itens, { lote, campoData, dentro }) {
+  itens = itens.filter((l) => l && l.codigo);
+  if (dentro) itens = itens.filter((l) => dentro(dataOuNull(l.data)));
+  if (!itens.length) return;
+  const cods = itens.map((l) => l.codigo);
+  const { data: atuais, error } = await db().from('dre_lancamentos').select('codigo, valor, situacao, descricao').eq('tipo', tipo).in('codigo', cods);
   if (error) throw error;
+  const porCod = Object.fromEntries((atuais || []).map((a) => [String(a.codigo), a]));
+  const novos = [];
+  const iguais = [];
+  for (const l of itens) {
+    const a = porCod[String(l.codigo)];
+    if (!a) {
+      novos.push({
+        tipo, codigo: l.codigo, valor: num(l.valor), situacao: l.situacao != null ? Number(l.situacao) : null,
+        descricao: l.descricao || null, contato: l.nomeContato || null, lote,
+        dt_comp: campoData === 'dt_comp' ? dataOuNull(l.data) : null, dt_venc: null, dt_pgto: null, cod_plano: null, plano: null,
+      });
+      continue;
+    }
+    const mudou = Math.round(num(a.valor) * 100) !== Math.round(num(l.valor) * 100) ||
+      (l.situacao != null && Number(a.situacao) !== Number(l.situacao)) || (a.descricao || '') !== (l.descricao || '');
+    if (mudou) {
+      const upd = { valor: num(l.valor), situacao: l.situacao != null ? Number(l.situacao) : null, descricao: l.descricao || null, cod_plano: null };
+      if (campoData === 'dt_comp') Object.assign(upd, { dt_comp: dataOuNull(l.data), lote });
+      const { error: e1 } = await db().from('dre_lancamentos').update(upd).eq('tipo', tipo).eq('codigo', l.codigo);
+      if (e1) throw e1;
+    } else iguais.push(l.codigo);
+  }
+  if (novos.length) {
+    const { error: e2 } = await db().from('dre_lancamentos').upsert(novos, { onConflict: 'tipo,codigo' });
+    if (e2) throw e2;
+  }
+  if (iguais.length && campoData === 'dt_comp') {
+    const { error: e3 } = await db().from('dre_lancamentos').update({ lote }).eq('tipo', tipo).in('codigo', iguais);
+    if (e3) throw e3;
+  }
 }
 
 function sincronizarLancamentos(orc, estado, u) {
   const { dtIni, dtFim } = limitesDoMes(u.ano, u.mes);
-  const dentro = (l) => l.dt_comp && l.dt_comp >= dtIni && l.dt_comp <= dtFim;
   return percorrer(orc, estado, u, {
     fases: [{ rota: '/recebimentos', tipo: 'R' }, { rota: '/pagamentos', tipo: 'P' }],
     query: () => ({ dtTipo: 'dtComp', dtIni, dtFim }),
-    gravar: (fase, itens, st) => gravarLancamentos(fase.tipo, itens, st.lote, estado, dentro),
+    gravar: (fase, itens, st) => gravarResumo(fase.tipo, itens, { lote: st.lote, campoData: 'dt_comp', dentro: (d) => d && d >= dtIni && d <= dtFim }),
     // O que não apareceu nesta passada foi excluído ou mudou de competência no eGestor
     aoTerminar: async (st) => {
       const { error } = await db().from('dre_lancamentos').delete().gte('dt_comp', dtIni).lte('dt_comp', dtFim).neq('lote', st.lote);
@@ -232,7 +246,7 @@ function sincronizarPagos(orc, estado, u) {
   return percorrer(orc, estado, u, {
     fases: [{ rota: '/recebimentos', tipo: 'R' }],
     query: () => ({ dtTipo: 'dtPgto', dtIni, dtFim }),
-    gravar: (fase, itens, st) => gravarLancamentos('R', itens, `pgto:${st.lote}`, estado),
+    gravar: (fase, itens, st) => gravarResumo('R', itens, { lote: `pgto:${st.lote}` }),
   });
 }
 
@@ -241,8 +255,43 @@ function sincronizarAbertos(orc, estado, u) {
   return percorrer(orc, estado, u, {
     fases: [{ rota: '/recebimentos', tipo: 'R' }],
     query: () => ({ situacao: 20, dtTipo: 'dtVenc', dtIni: '2020-01-01', dtFim: hoje }),
-    gravar: (fase, itens, st) => gravarLancamentos('R', itens, `abertos:${st.lote}`, estado, (l) => l.situacao == null || l.situacao === 20),
+    gravar: (fase, itens, st) => gravarResumo('R', itens.filter((l) => l.situacao == null || Number(l.situacao) === 20), { lote: `abertos:${st.lote}` }),
   });
+}
+
+// Abre os lançamentos que faltam: categoria, competência, vencimento e pagamento
+async function detalharLancamentos(orc, estado) {
+  const { data: pend, error } = await db().from('dre_lancamentos').select('tipo, codigo').is('cod_plano', null).order('codigo', { ascending: false }).limit(300);
+  if (error) throw error;
+  const planos = (estado.planos && estado.planos.mapa) || {};
+  let feitos = 0;
+  for (const { tipo, codigo } of pend || []) {
+    if (!orc.tem()) break;
+    let l;
+    try {
+      l = dados(await orc.call('GET', `${tipo === 'R' ? '/recebimentos' : '/pagamentos'}/${codigo}`));
+    } catch (e) {
+      if (/→ 404/.test(e.message)) {
+        await db().from('dre_lancamentos').delete().eq('tipo', tipo).eq('codigo', codigo);
+        continue;
+      }
+      throw e;
+    }
+    const cod = l && (l.codPlanoContas || l.codPlanoConta || l.codPlano);
+    const upd = {
+      cod_plano: cod || 0,
+      plano: cod && planos[cod] ? String(planos[cod]).trim() : null,
+      dt_comp: dataOuNull(l && l.dtComp),
+      dt_venc: dataOuNull(l && l.dtVenc),
+      dt_pgto: dataOuNull(l && l.dtPgto),
+      situacao: l && l.situacao != null ? Number(l.situacao) : null,
+      valor: num(l && l.valor),
+    };
+    const { error: e1 } = await db().from('dre_lancamentos').update(upd).eq('tipo', tipo).eq('codigo', codigo);
+    if (e1) throw e1;
+    feitos++;
+  }
+  return feitos;
 }
 
 function sincronizarListaVendas(orc, estado, u) {
@@ -382,10 +431,18 @@ async function executarSync({ chamadas } = {}) {
     await sincronizarPlanos(cad, estado);
     await sincronizarProdutos(cad, estado);
 
-    // Metade do que sobrar para abrir vendas pendentes, o resto para as listas
-    const { count: pendentes } = await db().from('dre_vendas').select('codigo', { count: 'exact', head: true }).eq('precisa_detalhe', true).eq('ativo', true);
+    // Primeira rodada desta versão: refaz as listas do financeiro (a anterior não gravava nada)
+    if (!estado.versao || estado.versao.v < 2) {
+      for (const k of Object.keys(estado)) if (/^(lanc|pgto):|^abertos$/.test(k)) { estado[k] = {}; await gravarEstado(k, {}); }
+      estado.versao = { v: 2 };
+      await gravarEstado('versao', estado.versao);
+    }
+
+    // Um terço para as listas, o resto para abrir lançamentos e vendas pendentes
+    const { count: vendasPend } = await db().from('dre_vendas').select('codigo', { count: 'exact', head: true }).eq('precisa_detalhe', true).eq('ativo', true);
+    const { count: lancPend } = await db().from('dre_lancamentos').select('codigo', { count: 'exact', head: true }).is('cod_plano', null);
     const sobra = Math.max(0, chamadas - cad.usadas());
-    const listas = criarOrcamento(pendentes ? Math.ceil(sobra / 2) : sobra);
+    const listas = criarOrcamento(vendasPend || lancPend ? Math.ceil(sobra / 3) : sobra);
     while (listas.tem()) {
       const u = proximaUnidade(estado);
       if (!u) break;
@@ -393,9 +450,13 @@ async function executarSync({ chamadas } = {}) {
       const fim = await fn(listas, estado, u);
       rel.unidades.push(`${u.chave}${fim ? ' ✓' : ' …'}`);
     }
-    const det = criarOrcamento(Math.max(0, chamadas - cad.usadas() - listas.usadas()));
+    const resto = Math.max(0, chamadas - cad.usadas() - listas.usadas());
+    const soLanc = lancPend && !vendasPend, soVendas = vendasPend && !lancPend;
+    const detL = criarOrcamento(soLanc ? resto : soVendas ? 0 : Math.ceil(resto / 2));
+    rel.lancamentosAbertos = await detalharLancamentos(detL, estado);
+    const det = criarOrcamento(Math.max(0, resto - detL.usadas()));
     rel.vendasDetalhadas = await detalharVendas(det);
-    rel.chamadas = cad.usadas() + listas.usadas() + det.usadas();
+    rel.chamadas = cad.usadas() + listas.usadas() + detL.usadas() + det.usadas();
     await gravarEstado('ultima', { em: Date.now(), ...rel });
   } catch (e) {
     await gravarEstado('ultimoErro', { em: Date.now(), erro: String(e.message || e).slice(0, 500) });
@@ -416,10 +477,14 @@ async function progresso() {
   });
   const { count: pendentes } = await db().from('dre_vendas').select('codigo', { count: 'exact', head: true }).eq('precisa_detalhe', true).eq('ativo', true);
   const { count: vendas } = await db().from('dre_vendas').select('codigo', { count: 'exact', head: true }).eq('ativo', true);
+  const { count: lancPendentes } = await db().from('dre_lancamentos').select('codigo', { count: 'exact', head: true }).is('cod_plano', null);
+  const { count: lancTotal } = await db().from('dre_lancamentos').select('codigo', { count: 'exact', head: true });
   const { count: semClasse } = await db().from('dre_produtos').select('codigo', { count: 'exact', head: true }).is('classe', null);
   return {
     meses: porMes,
-    completo: porMes.every((m) => m.financeiro && m.vendas) && !pendentes,
+    completo: porMes.every((m) => m.financeiro && m.vendas) && !pendentes && !lancPendentes,
+    lancamentosCopiados: lancTotal || 0,
+    lancamentosPendentes: lancPendentes || 0,
     vendasCopiadas: vendas || 0,
     vendasPendentes: pendentes || 0,
     produtosSemPalavraChave: semClasse || 0,

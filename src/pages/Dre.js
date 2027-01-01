@@ -38,7 +38,7 @@ const textoMeta = (m) => (!m ? '' : m[1] === null ? `meta ≥ ${num(m[0], 0)}%` 
 
 export default function Dre() {
   const [aberta, setAberta] = useState(false)
-  const [ano, setAno] = useState(new Date().getFullYear())
+  const [ano, setAno] = useState(new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear())
   const [dados, setDados] = useState(null)
   const [carregando, setCarregando] = useState(false)
   const [mensagem, setMensagem] = useState(null)
@@ -264,7 +264,7 @@ function Andamento({ p, compacto }) {
   return (
     <div style={{ background: '#FEF3C7', borderRadius: 8, padding: 10, fontSize: 12, color: '#92400E', marginBottom: 10, lineHeight: 1.5 }}>
       {!p.ligado && <div><b>A cópia automática não está rodando.</b>{p.ultimoErro ? ` Último erro: ${p.ultimoErro.erro}` : ' Falta ligar no Supabase.'}</div>}
-      {!p.completo && <div>Copiando do eGestor: <b>{feitos} de {total}</b> meses prontos, {num(p.vendasCopiadas)} vendas copiadas{p.vendasPendentes ? `, ${num(p.vendasPendentes)} na fila para abrir` : ''}. Até terminar, os números ficam incompletos.</div>}
+      {!p.completo && <div>Copiando do eGestor: <b>{feitos} de {total}</b> meses listados · vendas: {num(p.vendasCopiadas)}{p.vendasPendentes ? ` (${num(p.vendasPendentes)} na fila)` : ''} · financeiro: {num(p.lancamentosCopiados || 0)} lançamentos{p.lancamentosPendentes ? ` (${num(p.lancamentosPendentes)} na fila para abrir)` : ''}. Até terminar, os números ficam incompletos.</div>}
       {p.produtosSemPalavraChave > 0 && <div>{num(p.produtosSemPalavraChave)} produto(s) sem PROPRIO ou TERCEIROS na palavra-chave.</div>}
     </div>
   )
