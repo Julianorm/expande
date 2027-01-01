@@ -110,7 +110,7 @@ const CONTROLE = [
 ];
 
 // Categorias que já entram na DRE por outro caminho (as vendas) e não devem aparecer como "sem lugar"
-const IGNORAR = ['VENDA DE PRODUTOS INDUSTRIALIZADOS', '(SEM CATEGORIA)'];
+const IGNORAR = ['VENDA DE PRODUTOS INDUSTRIALIZADOS'];
 
 const CLASSES_SAIDA = [
   ['troca', 'Trocas'],

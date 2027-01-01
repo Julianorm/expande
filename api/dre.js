@@ -28,6 +28,65 @@ function periodo(ano, mes) {
   return limitesDoMes(ano, mes);
 }
 
+// Lê uma tabela inteira em páginas de 1000 (limite do Supabase)
+async function lerTudo(montar) {
+  const out = [];
+  for (let de = 0; de < 100000; de += 1000) {
+    const { data, error } = await montar().range(de, de + 999);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+// O que foi copiado, para conferir quando os números não batem
+async function diagnostico(ano) {
+  const egestor = require('./_lib/egestor');
+  const r = {};
+  const vendas = await lerTudo(() => db().from('dre_vendas').select('dt_venda, situacao, situacao_os, classe_situacao, ativo, precisa_detalhe, valor_total, custo_proprio, custo_terceiros, custo_outros').gte('dt_venda', `${ano}-01-01`).lte('dt_venda', `${ano}-12-31`).order('codigo'));
+  const porSit = {};
+  for (const v of vendas) {
+    const k = `${v.situacao_os || '(vazio)'} [${v.situacao ?? '-'}] → ${v.classe_situacao || '?'}${v.ativo === false ? ' (inativa)' : ''}`;
+    const m = Number(String(v.dt_venda).slice(5, 7));
+    porSit[k] = porSit[k] || { qtd: 0, total: 0, custo: 0, porMes: {} };
+    const x = porSit[k];
+    x.qtd++; x.total += Number(v.valor_total || 0);
+    x.custo += Number(v.custo_proprio || 0) + Number(v.custo_terceiros || 0) + Number(v.custo_outros || 0);
+    x.porMes[m] = Math.round((x.porMes[m] || 0) + Number(v.valor_total || 0));
+  }
+  for (const x of Object.values(porSit)) { x.total = Math.round(x.total); x.custo = Math.round(x.custo); }
+  r.vendasPorSituacao = porSit;
+  r.vendasQtd = vendas.length;
+  const lanc = await lerTudo(() => db().from('dre_lancamentos').select('tipo, cod_plano, plano, dt_comp').gte('dt_comp', `${ano}-01-01`).lte('dt_comp', `${ano}-12-31`).order('codigo'));
+  const planos = {};
+  for (const l of lanc) { const k = `${l.tipo} ${l.cod_plano ?? 'sem código'} ${l.plano ?? 'sem nome'}`; planos[k] = (planos[k] || 0) + 1; }
+  r.lancamentos = { total: lanc.length, semCodigoPlano: lanc.filter((l) => !l.cod_plano).length, semNomePlano: lanc.filter((l) => !l.plano).length, maisComuns: Object.entries(planos).sort((a, b) => b[1] - a[1]).slice(0, 15) };
+  const { data: est } = await db().from('dre_sync_estado').select('chave, valor').in('chave', ['planos', 'ultima', 'ultimoErro']);
+  for (const e of est || []) {
+    if (e.chave === 'planos') { const m = (e.valor && e.valor.mapa) || {}; r.planoContas = { qtd: Object.keys(m).length, exemplos: Object.entries(m).slice(0, 5) }; }
+    else r[e.chave] = e.valor;
+  }
+  const cortar = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, typeof v === 'object' && v !== null ? JSON.stringify(v).slice(0, 80) : v]));
+  try {
+    const rec = await egestor.call('GET', '/recebimentos', { query: { dtTipo: 'dtComp', dtIni: `${ano}-03-01`, dtFim: `${ano}-03-31` } });
+    const l = Array.isArray(rec) ? rec : rec.data || [];
+    r.exemploRecebimento = { total: rec.total, item: cortar(l[0]) };
+    if (l[0] && l[0].codigo) r.exemploRecebimentoDetalhe = cortar(await egestor.call('GET', `/recebimentos/${l[0].codigo}`).then((x) => (x && x.data && !Array.isArray(x.data) ? x.data : x)));
+    const pag = await egestor.call('GET', '/pagamentos', { query: { dtTipo: 'dtComp', dtIni: `${ano}-03-01`, dtFim: `${ano}-03-31` } });
+    const lp = Array.isArray(pag) ? pag : pag.data || [];
+    r.exemploPagamento = { total: pag.total, item: cortar(lp[0]) };
+    const pc = await egestor.call('GET', '/planoContas', { query: { page: 1 } });
+    r.exemploPlanoContas = cortar((Array.isArray(pc) ? pc : pc.data || [])[0]);
+    const ven = await egestor.call('GET', '/vendas', { query: { dtIni: `${ano}-01-01`, dtFim: `${ano}-01-31` } });
+    const lv = Array.isArray(ven) ? ven : ven.data || [];
+    r.exemploVendasJaneiro = { total: ven.total, datas: lv.slice(0, 10).map((v) => v.dtVenda), item: cortar(lv[0]) };
+  } catch (e) {
+    r.erroEgestor = String(e.message).slice(0, 300);
+  }
+  return r;
+}
+
 async function detalhe(ano, mes, linha) {
   const { dtIni, dtFim } = periodo(ano, mes);
   if (linha === 'inad_atual') {
@@ -90,6 +149,7 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const ano = anoValido(q.ano) || new Date().getFullYear();
       if (q.acao === 'detalhe') return res.status(200).json(await detalhe(ano, Number(q.mes) || 0, String(q.linha || '')));
+      if (q.acao === 'diagnostico') return res.status(200).json(await diagnostico(ano));
       if (q.acao === 'progresso') return res.status(200).json(await progresso());
       return res.status(200).json(await dre(ano));
     }
