@@ -104,7 +104,7 @@ export default function Dre() {
   }
 
   const atualizarMes = async (mes) => {
-    if (!window.confirm(`Copiar de novo ${MESES_LONGOS[mes - 1]}/${ano} do eGestor?\n\nUse depois de corrigir lançamentos ou vendas desse mês lá. Leva alguns minutos para aparecer aqui.`)) return
+    if (!window.confirm(`Copiar de novo ${MESES_LONGOS[mes - 1]}/${ano} do eGestor?\n\nUse depois de corrigir lançamentos ou vendas desse mês lá. Pode levar mais de uma hora para terminar.`)) return
     try {
       const r = await chamar('/api/dre', { method: 'POST', body: JSON.stringify({ acao: 'atualizar-mes', ano, mes }) })
       setMensagem({ tipo: 'ok', texto: r.mensagem })
