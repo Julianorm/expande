@@ -46,6 +46,16 @@ export default function Dre() {
   const [fechados, setFechados] = useState({})
   const [detalhe, setDetalhe] = useState(null)
   const [resumoProgresso, setResumoProgresso] = useState(null)
+  const [diag, setDiag] = useState(null)
+
+  const abrirDiagnostico = async () => {
+    setDiag({ texto: 'Carregando (pode levar uns 20 segundos)...' })
+    try {
+      setDiag({ texto: JSON.stringify(await chamar(`/api/dre?acao=diagnostico&ano=${ano}`), null, 1) })
+    } catch (e) {
+      setDiag({ texto: 'Erro: ' + e.message })
+    }
+  }
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -150,6 +160,7 @@ export default function Dre() {
         <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={comPct} onChange={(e) => setComPct(e.target.checked)} /> %</label>
         <button onClick={() => setFechados(Object.fromEntries((dados?.linhas || []).filter((l) => l.tipo === 'grupo').map((l) => [l.id, !Object.values(fechados).some(Boolean)])))} style={btnTopo}>{Object.values(fechados).some(Boolean) ? 'Abrir tudo' : 'Só totais'}</button>
         <button onClick={exportar} style={btnTopo}>Exportar</button>
+        <button onClick={abrirDiagnostico} style={btnTopo}>🔍</button>
         <button onClick={carregar} disabled={carregando} style={btnTopo}>{carregando ? '...' : '↻'}</button>
       </div>
 
@@ -225,6 +236,18 @@ export default function Dre() {
         )}
       </div>
 
+      {diag && (
+        <div style={{ position: 'fixed', inset: 0, background: '#0008', zIndex: 800, display: 'flex', flexDirection: 'column', padding: 10 }}>
+          <div style={{ background: CARD, borderRadius: 12, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', gap: 8, padding: 10, borderBottom: `1px solid ${BORDER}` }}>
+              <div style={{ fontWeight: 800, flex: 1 }}>Diagnóstico</div>
+              <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(diag.texto).then(() => setDiag({ ...diag, copiado: true }))} style={btnDet}>{diag.copiado ? 'Copiado ✓' : 'Copiar'}</button>
+              <button onClick={() => setDiag(null)} style={btnDet}>Fechar</button>
+            </div>
+            <pre style={{ flex: 1, overflow: 'auto', margin: 0, padding: 10, fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{diag.texto}</pre>
+          </div>
+        </div>
+      )}
       {detalhe && <Detalhe d={detalhe} ano={ano} onFechar={() => setDetalhe(null)} onAjuste={() => editarManual(detalhe.linha, detalhe.mes)} onAtualizarMes={() => atualizarMes(detalhe.mes)} />}
     </div>
   )
