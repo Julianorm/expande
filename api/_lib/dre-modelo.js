@@ -55,7 +55,7 @@ const ESTRUTURA = [
     ...['SALARIOS A PAGAR', 'INSS', 'VALES', 'IRPF', 'SINDICATO', '13 SALARIO', 'HORA EXTRA', 'FERIAS', 'FGTS', 'GRATIFICACAO',
       'MEDICINA DO TRABALHO', 'PLANO DE SAUDE', 'PLANO ODONTOLOGICO', 'SEGURO DE VIDA', 'RESCISAO DE CONTRATO'].map((n) => item(norm(n).toLowerCase().replace(/\W+/g, '_'), n, cat(n))),
     item('multa_rescisoria', 'MULTA RESCISÓRIA (provisão: 2% do FGTS)', [], { calculo: (folhas) => folhas.fgts * 0.02 }),
-    ...['ALIMENTACAO', 'PRODUCAO EXTRA', 'FESTAS E EVENTOS'].map((n) => item(norm(n).toLowerCase().replace(/\W+/g, '_'), n, cat(n))),
+    ...['ALIMENTACAO', 'PRODUCAO EXTRA', 'FREELANCER', 'FESTAS E EVENTOS'].map((n) => item(norm(n).toLowerCase().replace(/\W+/g, '_'), n, cat(n))),
   ] },
   { id: 'fixos', nome: '( − ) Custos Fixos', tipo: 'grupo', natureza: 'despesa', meta: [8, 10], filhos: [
     ...['FRETES', 'GAS', 'ALUGUEL', 'MATERIAL DE EXPEDIENTE', 'SERVICOS COM TERCEIROS', 'MANUTENCAO E REPARO', 'COMBUSTIVEL',
